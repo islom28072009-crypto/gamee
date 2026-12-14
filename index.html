@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>JUFTLIK — Ikkilik platformer</title>
+  <style>
+    :root{color-scheme:dark}*{box-sizing:border-box}
+    html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#090d18;font-family:Inter,Segoe UI,system-ui,sans-serif}
+    canvas{width:100vw;height:100vh;display:block}
+    .ui{position:absolute;inset:0;pointer-events:none;color:#eef6ff}
+    .top{display:flex;justify-content:space-between;padding:22px 28px;text-shadow:0 3px 18px #000}
+    .brand b{display:block;font-size:22px;letter-spacing:.18em}.brand span{display:block;margin-top:5px;color:#8096b3;font-size:9px;letter-spacing:.25em}
+    .stats{display:flex;gap:8px}.stat{min-width:82px;padding:8px 11px;border:1px solid #ffffff16;border-radius:10px;background:#050913b8;text-align:right}.stat small{display:block;color:#8298ae;font-size:8px}.stat strong{font-size:16px}
+    .hint{position:absolute;left:28px;bottom:22px;padding:10px 13px;border-left:2px solid #67d9cf;background:linear-gradient(90deg,#050913e6,transparent);color:#aebed0;font-size:12px}
+    .overlay{position:absolute;inset:0;display:grid;place-items:center;background:#090d18cc;pointer-events:auto;transition:.3s}.overlay.hidden{opacity:0;pointer-events:none}
+    .panel{text-align:center;width:min(560px,calc(100vw - 36px))}.panel small{color:#67d9cf;letter-spacing:.35em;font-weight:900}.panel h1{margin:8px 0;font-size:clamp(58px,10vw,110px);letter-spacing:.08em}.panel p{max-width:430px;margin:18px auto 24px;color:#abbcd0;line-height:1.6}
+    button{pointer-events:auto;border:0;border-radius:999px;padding:14px 25px;background:#67d9cf;color:#09111b;font-weight:900;letter-spacing:.08em;cursor:pointer}
+    .keys{display:flex;justify-content:center;gap:18px;margin-top:20px;color:#91a2b5;font-size:10px}.key{display:inline-grid;place-items:center;width:27px;height:27px;border:1px solid #ffffff25;border-radius:7px;margin-right:5px;color:white}
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div class="ui">
+    <div class="top"><div class="brand"><b>JUFTLIK</b><span>BIRGA HARAKAT</span></div><div class="stats"><div class="stat"><small>BOSQICH</small><strong id="levelText">01 / 10</strong></div><div class="stat"><small>VAQT</small><strong id="timeText">00:00</strong></div></div></div>
+    <div class="hint" id="hint"><b>ALMASHISH</b> &nbsp; TAB &nbsp;&nbsp; <b>HARAKAT</b> &nbsp; A D / ← → &nbsp;&nbsp; <b>SAKRASH</b> &nbsp; W / ↑ / SPACE</div>
+  </div>
+  <div class="overlay" id="overlay"><div class="panel"><small>IKKI QAHRAMONLI JUMBOQ</small><h1>JUFTLIK</h1><p>Har bir qahramonni alohida boshqaring. Ikki rangli tugunga ham yeting va darvozani birga oching.</p><button id="start">O'YINNI BOSHLASH</button><div class="keys"><span><i class="key">A</i><i class="key">D</i> HARAKAT</span><span><i class="key">TAB</i> ALMASHTIRISH</span></div></div></div>
+  <script>
+  (()=>{
+    const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+    const overlay=document.getElementById('overlay'),start=document.getElementById('start');
+    const levelText=document.getElementById('levelText'),timeText=document.getElementById('timeText'),hint=document.getElementById('hint');
+    let W=1280,H=720,scale=1,vx=0,vy=0,state='menu',levelIndex=0,active=0,startTime=0;
+    const keys={};
+    const players=[
+      {x:90,y:550,w:24,h:38,vx:0,vy:0,onGround:false,coyote:0,jumpBuffer:0,color:'#67d9cf',name:'OY'},
+      {x:170,y:550,w:24,h:38,vx:0,vy:0,onGround:false,coyote:0,jumpBuffer:0,color:'#ffb86b',name:'QUYOSH'}
+    ];
+    const levels=[
+      {spawn:[[90,580],[170,580]],goal:[[1120,580],[1180,580]],platforms:[[40,618,220,24],[420,540,160,24],[760,470,180,24],[1060,618,180,24]],blocks:[[300,500,70,118],[650,390,70,228],[930,350,70,268]],traps:[[550,250,550,560,'v'],[1020,350,1020,560,'v']]},
+      {spawn:[[80,580],[140,580]],goal:[[1100,300],[1160,300]],platforms:[[40,618,180,24],[340,510,150,24],[590,410,150,24],[820,330,150,24],[1040,338,200,24]],blocks:[[250,430,100,188],[500,300,100,318],[730,220,100,398],[950,220,90,398]],traps:[[430,450,720,450,'h'],[900,260,900,500,'v']]},
+      {spawn:[[70,580],[130,580]],goal:[[1140,520],[1180,520]],platforms:[[30,618,170,24],[260,520,100,24],[460,420,100,24],[660,520,100,24],[870,420,100,24],[1070,558,170,24]],blocks:[[390,300,70,318],[590,300,70,318],[790,300,70,318],[990,300,70,318]],traps:[[320,220,320,550,'v'],[720,180,980,180,'h']]},
+      {spawn:[[70,580],[130,580]],goal:[[1120,250],[1180,250]],platforms:[[30,618,150,24],[250,530,100,24],[420,430,100,24],[620,350,100,24],[820,260,100,24],[1040,288,200,24]],blocks:[[180,400,90,218],[530,220,90,398],[920,220,90,398]],traps:[[350,300,750,300,'h'],[900,190,900,520,'v']]},
+      {spawn:[[70,580],[130,580]],goal:[[1120,130],[1180,130]],platforms:[[30,618,150,24],[210,520,90,24],[390,430,90,24],[570,340,90,24],[750,250,90,24],[930,170,90,24],[1110,168,130,24]],blocks:[[300,300,90,318],[480,210,90,408],[660,300,90,318],[840,210,90,408],[1020,300,90,318]],traps:[[260,200,760,200,'h'],[680,260,680,540,'v'],[1000,180,1000,500,'v']]},
+      {spawn:[[60,580],[120,580]],goal:[[1110,520],[1160,520]],platforms:[[30,618,130,24],[220,540,100,24],[380,460,90,24],[550,390,90,24],[720,470,90,24],[900,390,90,24],[1050,558,180,24]],blocks:[[300,320,55,298],[470,280,55,338],[630,220,55,398],[820,300,55,318],[980,240,55,378]],traps:[[365,260,365,500,'v'],[610,180,610,520,'v'],[900,250,1120,250,'h']]},
+      {spawn:[[60,580],[120,580]],goal:[[1120,300],[1180,300]],platforms:[[30,618,150,24],[250,510,90,24],[430,430,90,24],[610,340,90,24],[790,270,90,24],[970,350,90,24],[1050,338,190,24]],blocks:[[180,390,80,228],[350,300,70,318],[540,220,70,398],[700,260,70,358],[880,210,70,408]],traps:[[320,220,320,540,'v'],[480,180,760,180,'h'],[930,220,930,520,'v'],[1040,390,1160,390,'h']]},
+      {spawn:[[70,580],[130,580]],goal:[[1120,150],[1180,150]],platforms:[[30,618,140,24],[220,520,80,24],[390,430,80,24],[560,340,80,24],[730,250,80,24],[900,170,80,24],[1080,188,160,24]],blocks:[[300,300,60,318],[480,210,60,408],[660,300,60,318],[840,210,60,408],[1000,300,60,318]],traps:[[350,200,350,560,'v'],[520,180,820,180,'h'],[760,220,760,520,'v'],[940,180,940,500,'v'],[1120,100,1120,460,'v']]},
+      {spawn:[[60,580],[120,580]],goal:[[1120,260],[1180,260]],platforms:[[30,618,130,24],[180,550,70,24],[320,470,70,24],[470,390,70,24],[620,310,70,24],[770,230,70,24],[920,150,70,24],[1060,298,180,24]],blocks:[[250,330,50,288],[390,260,50,358],[540,200,50,418],[690,280,50,338],[840,180,50,438],[990,260,50,358]],traps:[[220,180,220,530,'v'],[420,170,720,170,'h'],[650,220,650,520,'v'],[860,120,860,500,'v'],[1080,180,1180,180,'h']]},
+      {spawn:[[50,580],[110,580]],goal:[[1120,110],[1180,110]],platforms:[[20,618,120,24],[170,540,70,24],[300,480,70,24],[430,420,70,24],[560,360,70,24],[690,300,70,24],[820,240,70,24],[950,180,70,24],[1080,148,160,24]],blocks:[[235,300,45,318],[365,220,45,398],[495,300,45,318],[625,180,45,438],[755,260,45,358],[885,220,45,398],[1015,280,45,338]],traps:[[180,170,180,560,'v'],[330,160,760,160,'h'],[560,180,560,540,'v'],[700,150,700,520,'v'],[840,200,840,500,'v'],[980,140,980,470,'v'],[1120,180,1120,500,'v']]}
+    ];
+    let platforms=[],blocks=[],goals=[],lasers=[];
+
+    function resize(){W=innerWidth;H=innerHeight;scale=Math.max(.75,Math.min(W/1280,H/720));vx=(W-1280*scale)/2;vy=(H-720*scale)/2;canvas.width=W*devicePixelRatio;canvas.height=H*devicePixelRatio;canvas.style.width=W+'px';canvas.style.height=H+'px';ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0)}
+    addEventListener('resize',resize);resize();
+
+    function loadLevel(i){
+      levelIndex=i;const L=levels[i];
+      platforms=L.platforms.map(v=>({x:v[0],y:v[1],w:v[2],h:v[3]}));
+      blocks=L.blocks.map(v=>({x:v[0],y:v[1],w:v[2],h:v[3]}));
+      lasers=(L.traps||[]).map((t,i)=>({x:t[0],y:t[1],endX:t[2],endY:t[3],axis:t[4],phase:i*.83,radius:13}));
+      goals=L.goal.map((g,j)=>({x:g[0],y:g[1],taken:false,j}));
+      L.spawn.forEach((s,j)=>Object.assign(players[j],{x:s[0],y:s[1]-38,vx:0,vy:0,onGround:false,coyote:.1,jumpBuffer:0}));
+      active=0;levelText.textContent=String(i+1).padStart(2,'0')+' / 10';hint.innerHTML='<b>FAOL</b> &nbsp; '+players[0].name+' &nbsp;&nbsp; <b>ALMASHISH</b> &nbsp; TAB';
+      startTime=performance.now();state='playing';overlay.classList.add('hidden');
+    }
+    function reset(){loadLevel(levelIndex)}
+    function burst(x,y,color){for(let i=0;i<18;i++){const a=Math.random()*Math.PI*2,s=50+Math.random()*160;particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:.5+Math.random()*.4,color})}}
+    let particles=[];
+    function collideWorld(p,dt){
+      p.coyote=Math.max(0,p.coyote-dt);if(p.onGround)p.coyote=.1;
+      if(p.jumpBuffer>0&&p.coyote>0){p.vy=-530;p.onGround=false;p.coyote=0;p.jumpBuffer=0}
+      p.vy=Math.min(760,p.vy+1100*dt);const oldY=p.y;p.x+=p.vx*dt;p.y+=p.vy*dt;p.x=Math.max(0,Math.min(1240-p.w,p.x));p.onGround=false;
+      for(const r of platforms){
+        if(p.vy>=0&&oldY+p.h<=r.y+8&&p.y+p.h>=r.y&&p.x+p.w>r.x&&p.x<r.x+r.w){p.y=r.y-p.h;p.vy=0;p.onGround=true}
+      }
+      // Pillars are visual decoration; characters may pass through them.
+      if(p.y>740)reset();
+    }
+    function update(dt){
+      if(state!=='playing')return;
+      const mt=(performance.now()-startTime)/1000;timeText.textContent=String(Math.floor(mt/60)).padStart(2,'0')+':'+String(Math.floor(mt%60)).padStart(2,'0');
+      const p=players[active];
+      if(keys.KeyA||keys.ArrowLeft){p.vx-=1800*dt;p.facing=-1}
+      if(keys.KeyD||keys.ArrowRight){p.vx+=1800*dt;p.facing=1}
+      p.vx*=Math.pow(.001,dt);p.vx=Math.max(-260,Math.min(260,p.vx));
+      if(keys.KeyW||keys.ArrowUp||keys.Space){p.jumpBuffer=.12}else p.jumpBuffer=Math.max(0,p.jumpBuffer-dt);
+      for(const q of players)collideWorld(q,dt);
+      const a=players[0],b=players[1];
+      if(a.x+a.w>b.x&&a.x<b.x+b.w&&a.y+a.h>b.y&&a.y<b.y+b.h){
+        if(a.x+b.w/2<b.x+b.w/2){a.x=b.x-a.w}else{b.x=a.x-b.w}
+      }
+      for(const g of goals){
+        const owner=players[g.j];
+        g.taken=Math.hypot(owner.x+owner.w/2-g.x,owner.y+owner.h/2-g.y)<38;
+      }
+      const time=performance.now()/1000;
+      for(const laser of lasers){
+        const speed=1.8+levelIndex*.12;
+        const swing=(Math.sin(time*speed+laser.phase)+1)/2;
+        laser.cx=laser.axis==='h'?(laser.x+(laser.endX-laser.x)*swing):laser.x;
+        laser.cy=laser.axis==='v'?(laser.y+(laser.endY-laser.y)*swing):laser.y;
+        for(const player of players){
+          const px=player.x+player.w/2,py=player.y+player.h/2;
+          if(Math.hypot(px-laser.cx,py-laser.cy)<laser.radius+16){
+            reset();
+            return;
+          }
+        }
+      }
+      if(goals.every(g=>g.taken)){
+        state='transition';burst(goals[0].x,goals[0].y,'#67d9cf');burst(goals[1].x,goals[1].y,'#ffb86b');
+        setTimeout(()=>{
+          if(levelIndex===levels.length-1){levelIndex=0;state='menu';document.querySelector('.panel small').textContent='TUGADI';document.querySelector('.panel h1').textContent='JUFTLIK';document.querySelector('.panel p').textContent='Ikkala rangli qahramon ham qo‘llarni o‘ynatdi!';start.textContent='QAYTA O‘YNASH';overlay.classList.remove('hidden')}
+          else loadLevel(levelIndex+1);
+        },900);
+      }
+      particles.forEach(p=>{p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=300*dt});
+      particles=particles.filter(p=>p.life>0);
+    }
+    function rect(x,y,w,h,r=0){ctx.beginPath();ctx.roundRect(x,y,w,h,r)}
+    function draw(){
+      ctx.clearRect(0,0,W,H);ctx.save();ctx.translate(vx,vy);ctx.scale(scale,scale);
+      const bg=ctx.createLinearGradient(0,0,0,720);bg.addColorStop(0,'#171d31');bg.addColorStop(1,'#090d18');ctx.fillStyle=bg;ctx.fillRect(0,0,1280,720);
+      ctx.fillStyle='#b1c4dc0d';for(let i=0;i<12;i++)ctx.fillRect(i*120+30,100+(i%3)*80,70,520);
+      for(const r of blocks){const g=ctx.createLinearGradient(r.x,r.y,r.x+r.w,r.y+r.h);g.addColorStop(0,'#41516a');g.addColorStop(1,'#182236');ctx.fillStyle=g;ctx.fillRect(r.x,r.y,r.w,r.h);ctx.fillStyle='#ffffff12';ctx.fillRect(r.x,r.y,r.w,3)}
+      for(const r of platforms){ctx.fillStyle='#35465d';ctx.fillRect(r.x,r.y,r.w,r.h);ctx.fillStyle='#67d9cf55';ctx.fillRect(r.x,r.y,r.w,3)}
+      for(const laser of lasers){
+        ctx.save();
+        const cx=laser.cx??laser.x,cy=laser.cy??laser.y;
+        ctx.strokeStyle='rgba(255,74,94,.5)';ctx.lineWidth=2;
+        ctx.setLineDash([8,7]);ctx.beginPath();
+        ctx.moveTo(laser.x,laser.y);ctx.lineTo(laser.endX,laser.endY);ctx.stroke();ctx.setLineDash([]);
+        ctx.shadowColor='#ff4a5e';ctx.shadowBlur=24;ctx.fillStyle='#ff8a95';
+        ctx.beginPath();ctx.arc(cx,cy,laser.radius,0,Math.PI*2);ctx.fill();
+        ctx.shadowBlur=0;ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(cx,cy,4,0,Math.PI*2);ctx.fill();
+        ctx.restore();
+      }
+      for(const g of goals){ctx.save();ctx.translate(g.x,g.y);ctx.strokeStyle=g.taken?'#79ffad':'#ffffff55';ctx.lineWidth=5;ctx.beginPath();ctx.arc(0,0,g.taken?16:24,0,Math.PI*2);ctx.stroke();ctx.fillStyle=g.j?'#ffb86b':'#67d9cf';ctx.globalAlpha=.18;ctx.beginPath();ctx.arc(0,0,26,0,Math.PI*2);ctx.fill();ctx.restore()}
+      for(const p of particles){ctx.globalAlpha=Math.min(1,p.life*2);ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(p.x,p.y,3,0,Math.PI*2);ctx.fill()}ctx.globalAlpha=1;
+      players.forEach((p,i)=>{
+        ctx.save();ctx.translate(p.x+p.w/2,p.y+p.h/2);ctx.scale(p.facing||1,1);
+        if(i===active){ctx.strokeStyle=p.color;ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,0,27,0,Math.PI*2);ctx.stroke()}
+        ctx.shadowColor=p.color;ctx.shadowBlur=i===active?18:5;ctx.fillStyle=p.color;rect(-12,-19,24,38,7);ctx.fill();ctx.shadowBlur=0;ctx.fillStyle='#0b1522';ctx.beginPath();ctx.arc(-3,-10,7,0,Math.PI*2);ctx.fill();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(-1,-10,2,0,Math.PI*2);ctx.fill();ctx.restore();
+      });
+      ctx.restore();
+    }
+    function loop(t){update(Math.min(.033,(t-(loop.last||t))/1000));loop.last=t;draw();requestAnimationFrame(loop)}requestAnimationFrame(loop);
+    addEventListener('keydown',e=>{
+      keys[e.code]=true;if(['ArrowUp','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();
+      if(e.code==='Tab'&&!e.repeat){e.preventDefault();players.forEach(q=>{q.vx=0;q.jumpBuffer=0});active=1-active;hint.innerHTML='<b>FAOL</b> &nbsp; '+players[active].name+' &nbsp;&nbsp; <b>ALMASHISH</b> &nbsp; TAB'}
+      if(e.code==='KeyR')reset();
+    });
+    addEventListener('keyup',e=>keys[e.code]=false);
+    start.onclick=()=>loadLevel(levelIndex);
+  })();
+  </script>
+</body>
+</html>
